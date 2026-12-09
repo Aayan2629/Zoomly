@@ -96,6 +96,7 @@ final class PlaybackModel: ObservableObject {
 
 struct PreviewView: View {
     @StateObject private var model: PlaybackModel
+    @StateObject private var exporter = Exporter()
     var onClose: () -> Void
 
     init(recording: Recording, onClose: @escaping () -> Void) {
@@ -112,9 +113,7 @@ struct PreviewView: View {
                     .font(.headline)
                     .lineLimit(1)
                 Spacer()
-                Button {
-                    NSWorkspace.shared.activateFileViewerSelecting([model.recording.videoURL])
-                } label: { Label("Show in Finder", systemImage: "folder") }
+                exportControls
             }
 
             ZoomVideoView(model: model)
@@ -126,6 +125,52 @@ struct PreviewView: View {
             controls
         }
         .padding(20)
+    }
+
+    // MARK: Export (Stage 2)
+
+    @ViewBuilder
+    private var exportControls: some View {
+        switch exporter.state {
+        case .idle:
+            Button {
+                model.player.pause()
+                model.isPlaying = false
+                Task { await exporter.export(model.recording, autoZoom: model.autoZoom) }
+            } label: { Label("Export MP4", systemImage: "square.and.arrow.up") }
+            .buttonStyle(.borderedProminent)
+            .keyboardShortcut("e")
+
+        case .exporting(let progress):
+            HStack(spacing: 10) {
+                ProgressView(value: progress)
+                    .frame(width: 140)
+                Text("\(Int(progress * 100))%")
+                    .monospacedDigit()
+                    .frame(width: 40, alignment: .trailing)
+                Button("Cancel") { exporter.cancel() }
+            }
+
+        case .done(let url):
+            HStack(spacing: 10) {
+                Label("Exported", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([url])
+                } label: { Label("Show in Finder", systemImage: "folder") }
+                .buttonStyle(.borderedProminent)
+                Button("Export again") { exporter.reset() }
+            }
+
+        case .failed(let message):
+            HStack(spacing: 10) {
+                Text(message)
+                    .foregroundStyle(.red)
+                    .lineLimit(2)
+                    .frame(maxWidth: 260, alignment: .trailing)
+                Button("Try again") { exporter.reset() }
+            }
+        }
     }
 
     private var controls: some View {

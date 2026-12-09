@@ -12,6 +12,7 @@
 // (leadIn, 0.06 s) means the camera is already moving on the frame you click.
 // ---------------------------------------------------------------------------
 
+import CoreGraphics
 import Foundation
 
 /// One mouse click, saved during recording.
@@ -145,6 +146,17 @@ enum ZoomEngine {
         dx = min(max(dx, -maxX), maxX)
         dy = min(max(dy, -maxY), maxY)
         return (dx, dy)
+    }
+
+    /// The same zoom as `offset`, as one transform for exporting video frames.
+    /// Video frames use pixel coordinates with the origin at the BOTTOM-left (y points up),
+    /// so the vertical slide is flipped. Steps: move the centre to (0,0) → scale → move back
+    /// and slide. (`a.concatenating(b)` means "do a, then b".)
+    static func frameTransform(for cam: CameraState, width w: Double, height h: Double) -> CGAffineTransform {
+        let (dx, dy) = offset(for: cam, width: w, height: h)
+        return CGAffineTransform(translationX: -w / 2, y: -h / 2)
+            .concatenating(CGAffineTransform(scaleX: cam.scale, y: cam.scale))
+            .concatenating(CGAffineTransform(translationX: w / 2 + dx, y: h / 2 - dy))
     }
 
     // MARK: Easing helpers (shapes of motion)

@@ -1,6 +1,7 @@
 // ZoomEngineTests.swift
 // Run in Xcode with Cmd+U. These check the promises auto zoom makes.
 
+import CoreGraphics
 import XCTest
 @testable import Zoomly
 
@@ -79,5 +80,37 @@ final class ZoomEngineTests: XCTestCase {
         let centre = ZoomEngine.offset(for: CameraState(scale: 2, centerX: 0.5, centerY: 0.5), width: 1000, height: 600)
         XCTAssertEqual(centre.0, 0, accuracy: 1e-9)
         XCTAssertEqual(centre.1, 0, accuracy: 1e-9)
+    }
+    // MARK: Export transform (Stage 2)
+
+    func testExportPutsTheClickInTheMiddleOfTheFrame() {
+        // Frame pixels have y pointing UP. A click a quarter in from the top-left…
+        let cam = CameraState(scale: 2, centerX: 0.25, centerY: 0.25)
+        let t = ZoomEngine.frameTransform(for: cam, width: 1000, height: 600)
+        let clickInPixels = CGPoint(x: 250, y: 600 - 150)
+        let p = clickInPixels.applying(t)
+        XCTAssertEqual(p.x, 500, accuracy: 1e-6) // …lands in the middle of the exported frame
+        XCTAssertEqual(p.y, 300, accuracy: 1e-6)
+    }
+
+    func testExportNeverShowsEmptyEdges() {
+        // Zoomed into the top-left corner: the frame's corners must still be covered by the video.
+        let t = ZoomEngine.frameTransform(for: CameraState(scale: 2, centerX: 0, centerY: 0), width: 1000, height: 600)
+        let topLeft = CGPoint(x: 0, y: 600).applying(t)
+        XCTAssertEqual(topLeft.x, 0, accuracy: 1e-6)
+        XCTAssertEqual(topLeft.y, 600, accuracy: 1e-6)
+    }
+
+    func testExportNotZoomedLeavesTheFrameAlone() {
+        let t = ZoomEngine.frameTransform(for: .identity, width: 1000, height: 600)
+        XCTAssertTrue(t.isIdentity)
+    }
+
+    func testExportFileNameSitsNextToTheOriginal() {
+        let original = URL(fileURLWithPath: "/Users/me/Movies/Zoomly/Zoomly 2026-12-09 at 14.05.33.mp4")
+        XCTAssertEqual(
+            Exporter.outputURL(for: original).lastPathComponent,
+            "Zoomly 2026-12-09 at 14.05.33 zoomed.mp4"
+        )
     }
 }
