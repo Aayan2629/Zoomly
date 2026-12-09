@@ -1,0 +1,63 @@
+# project.yml: describes the Xcode project. XcodeGen turns this into Zoomly.xcodeproj.
+#   brew install xcodegen
+#   xcodegen generate
+# (Regenerate any time you add files; never edit the .xcodeproj by hand.)
+
+name: Zoomly
+options:
+  bundleIdPrefix: app.zoomly
+  deploymentTarget:
+    macOS: "15.0"          # ScreenCaptureKit's built-in file recording needs macOS 15+
+settings:
+  base:
+    SWIFT_VERSION: "5.10"
+    MARKETING_VERSION: "2.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    DEVELOPMENT_TEAM: ""   # pick your team in Xcode → Signing & Capabilities
+
+targets:
+  Zoomly:
+    type: application
+    platform: macOS
+    sources: [Zoomly]
+    info:
+      path: Zoomly/Info.plist
+      properties:
+        CFBundleDisplayName: Zoomly
+        LSApplicationCategoryType: public.app-category.video
+        NSHumanReadableCopyright: "© 2026 Muhammad Aayan"
+    entitlements:
+      path: Zoomly/Zoomly.entitlements
+      properties:
+        com.apple.security.app-sandbox: true                     # required for the App Store
+        com.apple.security.files.user-selected.read-write: true  # "Save as…" and "Open…"
+        com.apple.security.assets.movies.read-write: true        # save recordings to ~/Movies/Zoomly
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.zoomly.mac
+        PRODUCT_NAME: Zoomly
+        ENABLE_HARDENED_RUNTIME: YES
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        COMBINE_HIDPI_IMAGES: YES
+
+  ZoomlyTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [ZoomlyTests]
+    dependencies:
+      - target: Zoomly
+    settings:
+      base:
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Zoomly.app/Contents/MacOS/Zoomly"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  Zoomly:
+    build:
+      targets:
+        Zoomly: all
+        ZoomlyTests: [test]
+    test:
+      targets: [ZoomlyTests]
