@@ -9,7 +9,6 @@
 // ---------------------------------------------------------------------------
 
 import AVFoundation
-import CoreImage
 import Foundation
 
 @MainActor
@@ -32,9 +31,9 @@ final class Exporter: ObservableObject {
         return false
     }
 
-    /// Exports `recording` next to the original as "<name> zoomed.mp4".
-    /// With `autoZoom` off it exports the plain recording (handy for comparing).
-    func export(_ recording: Recording, autoZoom: Bool) async {
+    /// Exports `recording` next to the original as "<name> zoomed.mp4", with the
+    /// auto zoom (if on) and the frame style baked in.
+    func export(_ recording: Recording, autoZoom: Bool, style: FrameStyle) async {
         guard !isExporting else { return }
         wasCancelled = false
         state = .exporting(progress: 0)
@@ -44,30 +43,9 @@ final class Exporter: ObservableObject {
         try? FileManager.default.removeItem(at: outputURL) // replace an older export
 
         do {
-            // The zoom plan is plain data, so it's safe to hand to the background frame worker.
-            let segments = autoZoom ? ZoomEngine.segments(for: recording.clicks) : []
-
-            // Called once per video frame, on a background thread.
-            let composition = try await AVVideoComposition.videoComposition(
-                with: asset,
-                applyingCIFiltersWithHandler: { request in
-                    let frame = request.sourceImage
-                    let extent = frame.extent
-                    let t = request.compositionTime.seconds
-                    let camera = ZoomEngine.camera(at: t.isFinite ? t : 0, segments: segments)
-
-                    if camera.scale <= 1.0001 {
-                        request.finish(with: frame, context: nil) // not zoomed: pass the frame through
-                        return
-                    }
-                    let transform = ZoomEngine.frameTransform(
-                        for: camera, width: extent.width, height: extent.height
-                    )
-                    let zoomed = frame
-                        .transformed(by: transform)
-                        .cropped(to: extent) // back to the original size
-                    request.finish(with: zoomed, context: nil)
-                }
+            // Same recipe the preview uses: zoom + background, padding, corners and shadow.
+            let composition = try await FrameRenderer.videoComposition(
+                for: recording, autoZoom: autoZoom, style: style
             )
 
             guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHighestQuality) else {

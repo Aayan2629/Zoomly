@@ -1,0 +1,107 @@
+# release.yml: builds Zoomly on GitHub's Macs and publishes Zoomly-mac.dmg as
+# the latest release, so the website's Download button
+# (github.com/Aayan2629/Zoomly/releases/latest/download/Zoomly-mac.dmg) gives
+# everyone the newest version. Nothing runs on your computer.
+#
+# How to use: GitHub → Actions → "Zoomly release" → Run workflow → type a
+# version (e.g. 1.0.1) → Run. About 10 minutes later it's live.
+#
+# No Apple account needed: the app gets a local ("ad-hoc") signature, not a
+# Developer ID one. So the first time someone opens it, macOS says it can't
+# check it; they click Done, then System Settings → Privacy & Security →
+# Open Anyway. (The Mac App Store version is separate and signed by Apple.)
+#
+# Steps run top to bottom, like the lines of a main() in C. If one fails, the
+# rest are skipped and nothing is published.
+
+name: Zoomly release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version number, e.g. 1.0.1 (must be new)"
+        required: true
+        type: string
+
+permissions:
+  contents: write # needed to create the GitHub release
+
+concurrency:
+  group: zoomly-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, test and publish
+    runs-on: macos-15 # macOS 15 SDK: ScreenCaptureKit file recording needs it
+    timeout-minutes: 45
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Shared xcodebuild settings: build for Intel + Apple silicon and sign
+      # "to run locally" (ad-hoc, the "-" identity) instead of with a team.
+      SIGN_ARGS: >-
+        CODE_SIGN_STYLE=Manual
+        CODE_SIGN_IDENTITY=-
+        DEVELOPMENT_TEAM=
+        CODE_SIGNING_REQUIRED=YES
+    steps:
+      - name: Check the version number
+        run: |
+          set -euo pipefail
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "::error::'$VERSION' isn't a version number like 1.0.1"; exit 1
+          fi
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release v$VERSION already exists. Pick a higher number."; exit 1
+          fi
+
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Make the Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          xcodebuild -version
+
+      - name: Run the tests
+        run: |
+          xcodebuild test -project Zoomly.xcodeproj -scheme Zoomly \
+            -destination 'platform=macOS' -derivedDataPath build/test \
+            $SIGN_ARGS
+
+      - name: Build the app
+        run: |
+          set -euo pipefail
+          xcodebuild build -project Zoomly.xcodeproj -scheme Zoomly \
+            -configuration Release -destination 'generic/platform=macOS' \
+            -derivedDataPath build/release \
+            ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO \
+            MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            $SIGN_ARGS
+          APP=build/release/Build/Products/Release/Zoomly.app
+          [ -d "$APP" ] || { echo "::error::Zoomly.app wasn't built"; exit 1; }
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          echo "APP=$APP" >> "$GITHUB_ENV"
+
+      - name: Make the DMG
+        run: |
+          set -euo pipefail
+          # The app plus an Applications shortcut, so it can be dragged in if wanted.
+          STAGE="$RUNNER_TEMP/dmg"
+          mkdir -p "$STAGE"
+          cp -R "$APP" "$STAGE/"
+          ln -s /Applications "$STAGE/Applications"
+          hdiutil create -volname "Zoomly" -srcfolder "$STAGE" -ov -format UDZO Zoomly-mac.dmg
+
+      - name: Publish the release
+        run: |
+          set -euo pipefail
+          gh release create "v$VERSION" Zoomly-mac.dmg \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Zoomly $VERSION" \
+            --notes "Zoomly $VERSION for Mac (macOS 15 or later, Apple silicon and Intel). First time you open it, macOS says it can't check it: click Done, then go to System Settings → Privacy & Security, scroll down and click Open Anyway." \
+            --latest

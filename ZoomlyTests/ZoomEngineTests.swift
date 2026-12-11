@@ -2,6 +2,7 @@
 // Run in Xcode with Cmd+U. These check the promises auto zoom makes.
 
 import CoreGraphics
+import CoreImage
 import XCTest
 @testable import Zoomly
 
@@ -112,5 +113,38 @@ final class ZoomEngineTests: XCTestCase {
             Exporter.outputURL(for: original).lastPathComponent,
             "Zoomly 2026-12-09 at 14.05.33 zoomed.mp4"
         )
+    }
+    // MARK: Style (Stage 3)
+
+    func testNoPaddingFillsTheWholeFrame() {
+        let r = FrameRenderer.screenRect(canvas: CGSize(width: 1000, height: 600), padding: 0)
+        XCTAssertEqual(r, CGRect(x: 0, y: 0, width: 1000, height: 600))
+    }
+
+    func testPaddingKeepsTheScreenShapeAndCentresIt() {
+        let r = FrameRenderer.screenRect(canvas: CGSize(width: 1000, height: 600), padding: 0.1)
+        XCTAssertEqual(r.width / r.height, 1000.0 / 600.0, accuracy: 1e-9) // same shape, not squashed
+        XCTAssertEqual(r.width, 800, accuracy: 1e-9)
+        XCTAssertEqual(r.midX, 500, accuracy: 1e-9)
+        XCTAssertEqual(r.midY, 300, accuracy: 1e-9)
+    }
+
+    func testFinishedFrameIsTheSameSizeAsTheRecording() {
+        let canvas = CGSize(width: 320, height: 200)
+        let frame = CIImage(color: .red).cropped(to: CGRect(origin: .zero, size: canvas))
+        let style = FrameStyle()
+        let backdrop = FrameRenderer.backdropImage(style.backdrop, canvas: canvas)
+        XCTAssertNotNil(backdrop)
+        let out = FrameRenderer.compose(
+            frame: frame, camera: CameraState(scale: 1.5, centerX: 0.3, centerY: 0.3),
+            style: style, backdrop: backdrop
+        )
+        XCTAssertEqual(out.extent, CGRect(origin: .zero, size: canvas))
+    }
+
+    func testStyleIsRememberedExactly() throws {
+        let style = FrameStyle(backdrop: .color(RGB(0x5EEAD4)), padding: 0.08, cornerRadius: 0.02, shadow: 0.3)
+        let copy = try JSONDecoder().decode(FrameStyle.self, from: JSONEncoder().encode(style))
+        XCTAssertEqual(copy, style)
     }
 }
